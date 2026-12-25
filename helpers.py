@@ -70,7 +70,8 @@ def init_GUI(width,height):
                 dpg.add_slider_int(label="minimum size",callback=lambda sender:vars(config).update({"minimum_size":dpg.get_value(sender)}),max_value=600,default_value=config.minimum_size)
                 dpg.add_slider_int(label="minimum gate size",callback=lambda sender:vars(config).update({"minimum_start_gate_size":dpg.get_value(sender)}),max_value=255,default_value=config.minimum_start_gate_size)
                 dpg.add_slider_int(label="minimum gate size",callback=lambda sender:vars(config).update({"prediction_leniency":dpg.get_value(sender)}),max_value=500,default_value=config.prediction_leniency)
-                
+                dpg.add_slider_int(label="prediction arrow length",callback=lambda sender:vars(config).update({"prediction_arrow_length":dpg.get_value(sender)}),max_value=200,default_value=config.prediction_leniency)
+                                
 
             with dpg.child_window(width=-1, border=False,tag="image_window"):
                 with dpg.group(horizontal=True):
@@ -103,3 +104,6 @@ def timeFunc(func: callable):
             print(f"{func.__name__} completed in {endT - startT}s or {round(1000/round((endT - startT)*1000))}fps")
             return result
         return wrap
+
+def get_difference_in_pos(coordinate_1:tuple[int,int],coordinate_2:tuple[int,int])->float:
+    return ((coordinate_1[0] - coordinate_2[0])**2+(coordinate_1[1] - coordinate_2[1])**2)**0.5

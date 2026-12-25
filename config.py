@@ -1,4 +1,5 @@
-sensitivity=10
+sensitivity=3
 minimum_size=100
 minimum_start_gate_size=30
 prediction_leniency=100
+prediction_arrow_length=50

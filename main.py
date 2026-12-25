@@ -5,78 +5,188 @@ import dearpygui.dearpygui as dpg
 import config
 import time
 import math
-vid="vid3.mp4"
+vid="vid1.mp4"
 width=640
 height=480
-cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
-cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
-cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
-#cap = cv2.VideoCapture(vid)
-#width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-#height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+#cap = cv2.VideoCapture(0)
+#cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
+#cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
+cap = cv2.VideoCapture(vid)
+width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
 print(width)
 print(height)
 
 class contact():
     targets=[]
-    def __init__(self,x:int,y:int,track_time:float,max_track_history:int=5,track_history:list[contact]=[]):
-        self.x:int=x
-        self.y:int=y
-        self.max_track_history:int=max_track_history
-        self.track_history:list=track_history
-        self.track_time:float=track_time
-        self.maximum_timeout:int=120         # maximum frames before contact gets deleted used in tandem with self.updated
-        self.updated:bool=False               # used during Target position updating in def "update_targets"
+    
+    detected_targets:int=0
+    def __init__(self,track_time:float,x:int,y:int,b_box_size:int,max_track_history:int=5,track_history:list[contact]=[],history_required_to_display:int=0):
+        contact.detected_targets+=1
+        self.id = contact.detected_targets
+        self.x:int = x
+        self.y:int = y
+        
+        self.max_track_history:int = max_track_history
+        self.track_history:list = track_history
+        
+
+        # used for rendering
+        self.history_required_to_display:int = history_required_to_display
+        self.selected:bool=False
+        self.display:bool=False
+        self.b_box_size = b_box_size
+        self.b_box = ((self.x - (b_box_size // 2),self.y - (b_box_size // 2)),(self.x + (b_box_size // 2),self.y + (b_box_size // 2)))
+
+
+        #used for determining the candidates in the next frame in which this object could be
+        self.maximum_timeout:int = 120      # maximum frames before contact gets deleted used in tandem with self.updated
+        self.updated:bool = False           # used during Target position updating in def "update_targets"
+        self.candidates:list[list[contact,int]]=[]
+        self.track_time:float = track_time  # when this contact was seen
+        self.predicted_position_y=self.y
+        self.predicted_position_x=self.x
+        print(track_history)
 
         if not track_history: # no track_history data
-            self.angle_of_momentum=0
-            self.velocity_x=0
-            self.velocity_y=0
-            self.velocity=0
+            
+            self.angle_of_momentum_radians:float|None = 0
+            self.angle_of_momentum_degrees:float|None = 0
+            self.velocity_x:int|None = None
+            self.velocity_y:int|None = None
+            self.velocity:int|None = None
+            self.predicted_position_x:int|None = None
+            self.predicted_position_y:int|None = None
 
         else:
+            
             last_ping=track_history[-1]
-            self.angle_of_momentum_radians=math.atan2(y-last_ping.last_y,x-last_ping.last_x) % (2 * math.pi)
-            self.angle_of_momentum_degrees = math.degrees(self.angle_of_momentum_radians)
-            self.velocity_x=(self.x-last_ping.x)
-            self.velocity_y=(self.y-last_ping.y)
-            self.velocity=((self.velocity_x ** 2)+(self.velocity_y ** 2)) ** 0.5
+            self.angle_of_momentum_radians:float|None = math.atan2(y-last_ping.y,x-last_ping.x) % (2 * math.pi)
+            self.angle_of_momentum_degrees:float|None = math.degrees(self.angle_of_momentum_radians)
+            self.velocity_x:int|None = (self.x-last_ping.x)
+            self.velocity_y:int|None = (self.y-last_ping.y)
+            self.velocity:int|None = ((self.velocity_x ** 2)+(self.velocity_y ** 2)) ** 0.5
+            self.predicted_position_x:int|None = None
+            self.predicted_position_y:int|None = None
 
 
-        
-"""
+
+    
+    def update_pos_estimation(self,current_time:float)->None:
+        """updates predicted_position_x/y of caller based off historic x/y and the inputted time difference\n
+        (position extrapolation)
+        """
+        delta_time=self.track_time-current_time
+        self.predicted_position_x=self.x+((self.velocity * delta_time) * math.cos(self.angle_of_momentum_radians))
+        self.predicted_position_y=self.y+((self.velocity * delta_time) * math.sin(self.angle_of_momentum_radians))
+
+
     @staticmethod
-    def update_targets(targets_this_frame:list[contact]):
-        if len(contact.targets)==0:
-            for target in targets_this_frame:
+    def render_contacts(CV2_texture):
+        for target in contact.targets:
+            if len(target.track_history)>=target.history_required_to_display:
+                cv2.circle(CV2_texture, (target.x, target.y), 4, (0, 0, 255), -1)
+                #if not target.selected:
+                #    cv2.rectangle(CV2_texture,target.b_box[0],target.b_box[1],(0, 255, 0),2)
+                #    continue
+                cv2.rectangle(CV2_texture,target.b_box[0],target.b_box[1],(197, 51, 233),2)
+                prediction_arrow_end_x=int(target.x+(config.prediction_arrow_length * math.cos(target.angle_of_momentum_radians)))
+                prediction_arrow_end_y=int(target.y+(config.prediction_arrow_length * math.sin(target.angle_of_momentum_radians)))
+                cv2.arrowedLine(CV2_texture,(target.x, target.y),(prediction_arrow_end_x,prediction_arrow_end_y),(94, 16, 148),thickness=10,tipLength=0.2)
+                
+
+
+    @staticmethod
+    def _update_target(target:contact, target_to_update_with:contact|None=None):
+        target.updated=True
+        # no new Target, maximum_timeout reduced and there added to contact.targets to be used next frame unless they timeout
+        if target_to_update_with==None:
+            target.maximum_timeout-=1
+            if target.maximum_timeout > 0:
                 contact.targets.append(target)
             return
-        
-        old_targets_frame:list[contact]=contact.targets
-        for unregistered_target in targets_this_frame:
-            possible_candidates:list[contact]=[]
-            for i,old_target in enumerate(old_targets_frame):
+        contact.targets.append(target)
 
+        target.angle_of_momentum_radians = math.atan2(target_to_update_with.y-target.y,target_to_update_with.x-target.x)+math.pi % (2 * math.pi)
+        target.angle_of_momentum_degrees = math.degrees(target.angle_of_momentum_radians)
+        target.velocity_x = (target.x-target_to_update_with.x)
+        target.velocity_y= (target.y-target_to_update_with.y)
+        target.velocity = ((target.velocity_x ** 2)+(target.velocity_y ** 2)) ** 0.5
+        target.track_history=target_to_update_with.track_history
+        target.track_history.insert(0,target_to_update_with)
+        target.id=target_to_update_with.id
+        if len(target.track_history)>target.max_track_history:
+            target.track_history.pop()
+        target_to_update_with.updated=True
+
+
+
+
+
+
+
+    @staticmethod
+    def _determine_best_candidate(old_targets):
+        for old_target in old_targets:
+                    
+            #any old targets that do not have a viable contact gets maximum_timeout updated and removed if necessary
+            if not old_target.candidates:
+                contact._update_target(old_target)
+                continue
+            
+            
+
+            # both the old Target and the candidate for old Target only have each other as an option
+            if (len(old_target.candidates)==1) and (len(old_target.candidates[0][0].candidates)==1):
+                contact._update_target(old_target.candidates[0][0],old_target)
+                continue
+            #TODO: determine best combination of  to old_targets targets based off distance
+        
+
+
+    @staticmethod
+    def update_targets(targets_this_frame:list[contact]):
+        # there are 0 old targets which means all targets from this Frame are new targets
+        if len(contact.targets)==0:
+            contact.targets=targets_this_frame
+            return
+        
+        old_targets=contact.targets
+        contact.targets=[]
+
+        for unregistered_target in targets_this_frame:
+            for old_target in old_targets:
                 # old frame had a Target with no history and is within the "minimum_start_gate_size" 
+                difference_in_position=helpers.get_difference_in_pos((unregistered_target.x,unregistered_target.y),(old_target.x,old_target.y))
+                
                 if not old_target.track_history: 
-                    if (abs(unregistered_target.x - old_target.x) < config.minimum_start_gate_size) and (abs(unregistered_target.y - old_target.y) < config.minimum_start_gate_size):
-                        possible_candidates.append([old_targets_frame[i],i])
+
+                    
+                    if (difference_in_position < config.minimum_start_gate_size) and (difference_in_position < config.minimum_start_gate_size):
+                        old_target.candidates.append([unregistered_target,difference_in_position])
+                        unregistered_target.candidates.append([old_target,difference_in_position])
                         continue
 
-                print(f"old_target.track_history{old_target.track_history}")
                 # old frame had a Target with history and the predicted position is within the "prediction_leniency" 
-                delta_time=unregistered_target.track_time-old_target.track_time
-                predicted_position_x=old_target.x+((old_target.velocity * delta_time) * math.cos(old_target.angle_of_momentum_radians))
-                predicted_position_y=old_target.y+((old_target.velocity * delta_time) * math.cos(old_target.angle_of_momentum_radians))
-                if (abs(unregistered_target.x - predicted_position_x) < config.prediction_leniency) and (abs(unregistered_target.y - predicted_position_y) < config.prediction_leniency):
-                    possible_candidates.append([old_targets_frame[i],i])
+                old_target.update_pos_estimation(unregistered_target.track_time)
+                if (abs(unregistered_target.x - old_target.predicted_position_x) < config.prediction_leniency) and (abs(unregistered_target.y - old_target.predicted_position_y) < config.prediction_leniency):
+                    old_target.candidates.append([unregistered_target,difference_in_position])
+                    unregistered_target.candidates.append([old_target,difference_in_position])
                     continue
 
+        contact._determine_best_candidate(old_targets)
         
-            #TODO: determine best combination of unregistered targets to possible_candidates targets based off distance 
-            
+
+
+
+
+
+
+
+        for target in targets_this_frame:
+            target.candidates=[]
         contact.targets=targets_this_frame
-"""
+
 
 
 
@@ -110,11 +220,11 @@ while dpg.is_dearpygui_running():
     frame_time=time.perf_counter()
     got_cap,color_frame = cap.read()
     if not got_cap:
-        cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
-        #cap = cv2.VideoCapture(vid)
-        print("reset")
+        #cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+        cap = cv2.VideoCapture(vid)
         continue
-    
+    print("new frame")
+    print(contact.detected_targets)
     new_frame = cv2.cvtColor(color_frame, cv2.COLOR_BGR2GRAY)
             
     _,thresh_diff_frame = cv2.threshold(cv2.absdiff(new_frame, old_frame), config.sensitivity, 255, cv2.THRESH_BINARY)
@@ -126,7 +236,7 @@ while dpg.is_dearpygui_running():
     thresh_diff_frame=cv2.cvtColor(thresh_diff_frame, cv2.COLOR_GRAY2BGR)
 
 
-    targets_this_frame:list[contact,contact]=[]
+    targets_this_frame:list[contact]=[]
     for contour in contours:
         if cv2.contourArea(contour) < config.minimum_size:
             continue
@@ -138,16 +248,13 @@ while dpg.is_dearpygui_running():
         # Find center
         cx = x + w // 2
         cy = y + h // 2
-        #targets_this_frame.append(contact(cx,cy,frame_time))
-        # Calculate square corners
-        x1 = cx - side // 2
-        y1 = cy - side // 2
-        x2 = x1 + side
-        y2 = y1 + side
-        cv2.circle(thresh_diff_frame, (cx, cy), 4, (0, 0, 255), -1)
-        cv2.rectangle(thresh_diff_frame,(x1, y1),(x2, y2),(0, 255, 0),2)
-    #contact.update_targets(targets_this_frame)
         
+        targets_this_frame.append(contact(frame_time,cx,cy,side))
+        # Calculate square corners
+        
+        
+    contact.update_targets(targets_this_frame)
+    contact.render_contacts(thresh_diff_frame)
 
     dpg.set_value("output_texture", helpers.convert_for_dpg(thresh_diff_frame))
     dpg.render_dearpygui_frame()
