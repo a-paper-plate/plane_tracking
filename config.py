@@ -1,5 +1,5 @@
 sensitivity=4
-minimum_size=300
+minimum_size=30
 minimum_start_gate_size=50
 prediction_leniency=100
 prediction_arrow_length_slider=50
@@ -7,3 +7,4 @@ delta_time_for_Arrow=False
 display_color_image=False
 display_movement_overlay=True
 only_moving_visible=False
+render_contacts_overlay=True

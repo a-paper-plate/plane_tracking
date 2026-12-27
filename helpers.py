@@ -3,7 +3,7 @@ import cv2
 import numpy as np
 import dearpygui.dearpygui as dpg
 import config
-
+from contact import *
 
     
 old_frame_time=0.0
@@ -23,7 +23,7 @@ def generate_blank_texture(width,height):
 
 
 def  init_texture_registry(height,width):
-    with dpg.texture_registry():
+    with dpg.texture_registry(tag="texture_registry"):
         initial_frame = np.zeros((height, width, 4), dtype=np.float32)
         initial_frame[:, :, 3] = 0.0
         dpg.add_raw_texture(
@@ -40,6 +40,15 @@ def  init_texture_registry(height,width):
                 format=dpg.mvFormat_Float_rgba,
                 tag="output_texture"
                 )
+        initial_frame = np.zeros((160, 160, 4), dtype=np.float32)
+        initial_frame[:, :, 3] = 0.0
+        dpg.add_raw_texture(
+                width=160,
+                height=160,
+                default_value=initial_frame.ravel(),
+                format=dpg.mvFormat_Float_rgba,
+                tag="selected_target_texture"
+                )
 
 
 
@@ -52,7 +61,6 @@ def change_rendering_toggle_switch(sender):
         dpg.set_value("color_video_overlay_checkbox",False)
         dpg.set_value("movement_overlay_checkbox",False)
         return
-    
     if sender=="color_video_overlay_checkbox":
         config.display_color_image=dpg.get_value(sender)
         dpg.set_value("only_moving_visible",False)
@@ -61,6 +69,10 @@ def change_rendering_toggle_switch(sender):
         config.display_movement_overlay=dpg.get_value(sender)
         dpg.set_value("only_moving_visible",False)
         config.only_moving_visible=False
+
+    if sender=="render_contacts_overlay":
+        config.render_contacts_overlay=dpg.get_value(sender)
+    
 
 
 
@@ -93,24 +105,32 @@ def init_GUI(width,height):
                         dpg.add_spacer()
                         dpg.add_text("settings")
                         dpg.add_spacer()
-                dpg.add_separator()
-                dpg.add_slider_int(label="sensitivity",callback=lambda sender:vars(config).update({"sensitivity":dpg.get_value(sender)}),max_value=100,default_value=config.sensitivity)
-                dpg.add_slider_int(label="minimum size",callback=lambda sender:vars(config).update({"minimum_size":dpg.get_value(sender)}),max_value=600,default_value=config.minimum_size)
-                dpg.add_slider_int(label="minimum gate size",callback=lambda sender:vars(config).update({"minimum_start_gate_size":dpg.get_value(sender)}),max_value=255,default_value=config.minimum_start_gate_size)
-                dpg.add_slider_int(label="position prediction leniency size",callback=lambda sender:vars(config).update({"prediction_leniency":dpg.get_value(sender)}),max_value=500,default_value=config.prediction_leniency)
-                dpg.add_slider_int(label="prediction arrow length",callback=lambda sender:vars(config).update({"prediction_arrow_length_slider":dpg.get_value(sender)}),max_value=200,default_value=config.prediction_arrow_length_slider)
+                dpg.add_separator(tag="separator")
+                dpg.add_image(texture_tag="selected_target_texture",tag="selected_target_obj")
+                dpg.add_slider_int(label="sensitivity",callback=lambda sender:vars(config).update({"sensitivity":dpg.get_value(sender)}),min_value=1,max_value=100,default_value=config.sensitivity)
+                dpg.add_slider_int(label="minimum size",callback=lambda sender:vars(config).update({"minimum_size":dpg.get_value(sender)}),min_value=1,max_value=600,default_value=config.minimum_size)
+                dpg.add_slider_int(label="minimum gate size",callback=lambda sender:vars(config).update({"minimum_start_gate_size":dpg.get_value(sender)}),min_value=1,max_value=255,default_value=config.minimum_start_gate_size)
+                dpg.add_slider_int(label="position prediction leniency size",callback=lambda sender:vars(config).update({"prediction_leniency":dpg.get_value(sender)}),min_value=1,max_value=500,default_value=config.prediction_leniency)
+                dpg.add_slider_int(label="prediction arrow length",callback=lambda sender:vars(config).update({"prediction_arrow_length_slider":dpg.get_value(sender)}),min_value=1,max_value=200,default_value=config.prediction_arrow_length_slider)
                 dpg.add_checkbox(label='use "Delta time" for position prediction Arrow',callback=lambda sender:vars(config).update({"delta_time_for_Arrow":dpg.get_value(sender)}),default_value=config.delta_time_for_Arrow)
                 dpg.add_checkbox(label='display color video output',id="color_video_overlay_checkbox",callback=change_rendering_toggle_switch,default_value=config.display_color_image)
                 dpg.add_checkbox(label='display "movement overlay"',id="movement_overlay_checkbox",callback=change_rendering_toggle_switch,default_value=config.display_movement_overlay)
                 dpg.add_checkbox(label='only movement visible',id="only_moving_visible",callback=change_rendering_toggle_switch,default_value=config.only_moving_visible)
+                dpg.add_checkbox(label='render contacts overlay',id="render_contacts_overlay",callback=change_rendering_toggle_switch,default_value=config.render_contacts_overlay)
             with dpg.child_window(width=-1, border=False,tag="image_window"):
                 with dpg.group(horizontal=True):
                     with dpg.child_window(width=30, border=True,tag="side_window_open",show=False): #the tag is inverted because it is the action in which it does not what it is
                         dpg.add_button(label="O",tag="side_window_open_button",user_data="side_window", callback=change_visibility)
-                    dpg.add_image(texture_tag="output_texture")
+                    dpg.add_image(texture_tag="output_texture",tag="output_texture_obj")
 
+    #for selecting a contact
     dpg.set_primary_window("Primary_Window", True)
-    
+    with dpg.item_handler_registry(tag="image_click_handler"):
+        dpg.add_item_clicked_handler(callback=on_image_click,button=dpg.mvMouseButton_Left)
+    with dpg.item_handler_registry(tag="side_bar_resize_handler"):
+        dpg.add_item_resize_handler(callback=on_side_bar_resize)
+    dpg.bind_item_handler_registry("output_texture_obj", "image_click_handler")
+    dpg.bind_item_handler_registry("side_window", "side_bar_resize_handler")
 
 
 
@@ -145,19 +165,6 @@ def get_delta_time(old_time:float|None=None,new_time:float|None=None):
         return new_frame_time-old_frame_time
     return new_time-old_time
 
-def on_image_click(_, app_data):
-    # app_data[1] holds the tag/ID of the clicked item (the image)
-    image_id = app_data[1]
-    
-    # Get global mouse coordinates and the image's top-left corner
-    mouse_x, mouse_y = dpg.get_mouse_pos(local=False)
-    img_x, img_y = dpg.get_item_rect_min(image_id)
-    
-    # Calculate coordinates relative to the image
-    rel_x = mouse_x - img_x
-    rel_y = mouse_y - img_y
-
-
 
 def overlay_selection(output_frame,color_frame,mask):
     
@@ -171,4 +178,71 @@ def overlay_selection(output_frame,color_frame,mask):
         output_frame[mask==255] = [255, 255, 255]
     return output_frame
 
+def update_selected_target_window(frame):
+
+    if dpg.is_item_visible("selected_target_obj"):
+        if contact.selected_contact!=None:
+            target=contact.selected_contact
+            b_box_2=int(target.b_box_size/2)
+            b_box=target.b_box_size
+            start_x=target.x-b_box_2 if target.x-b_box_2 > 0 else 0
+            start_y=target.y-b_box_2 if target.y-b_box_2 > 0 else 0
+            selected_target=frame[start_y : (target.y-b_box_2)+b_box, start_x : (target.x-b_box_2)+b_box]
+            size=dpg.get_item_width("selected_target_obj")
+            if selected_target.any():
+                selected_target=cv2.resize(selected_target, (size,size), interpolation=cv2.INTER_LINEAR)
+            else:
+                selected_target=generate_blank_texture(size,size)
+            dpg.set_value("selected_target_texture", helpers.convert_for_dpg(selected_target))
+
+
+            
+
+def on_side_bar_resize(_, app_data):
+    size,_=dpg.get_item_rect_size(app_data)
+    size=size-16
+    if dpg.does_item_exist("selected_target_texture"):
+        dpg.delete_item("selected_target_texture")
+        dpg.remove_alias("selected_target_texture")
         
+    initial_frame = np.zeros((160, 160, 4), dtype=np.float32)
+    initial_frame[:, :, 3] = 0.0
+    dpg.add_raw_texture(
+        width=size,
+        height=size,
+        default_value=initial_frame.ravel(),
+        format=dpg.mvFormat_Float_rgba,
+        tag="selected_target_texture",
+        parent="texture_registry"
+    )
+    dpg.configure_item("selected_target_obj", texture_tag="selected_target_texture", width=size, height=size)
+
+
+
+def on_image_click(_, app_data):
+    
+    # Get global mouse coordinates and the image's top-left corner
+    mouse_x, mouse_y = dpg.get_mouse_pos(local=False)
+    img_x, img_y = dpg.get_item_rect_min(app_data[1])
+    
+    # Calculate coordinates relative to the image
+    rel_x = mouse_x - img_x
+    rel_y = mouse_y - img_y
+    print("-----------------------")
+    print(f"rel_x:{rel_x}")
+    print(f"rel_y:{rel_y}")
+    contact.update_selected(rel_x,rel_y)
+
+
+def combine_render_options(width,height,color_frame,mask):
+    output_frame=helpers.generate_blank_texture(width,height)
+    if config.only_moving_visible:
+        output_frame[mask==255] = color_frame[mask==255]
+    else:
+        if config.display_color_image:
+            output_frame=color_frame
+        if config.display_movement_overlay:
+            output_frame[mask==255] = [255, 255, 255]
+    if config.render_contacts_overlay:
+        contact.render_contacts(output_frame)
+    return output_frame
