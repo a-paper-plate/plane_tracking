@@ -6,7 +6,8 @@ import config
 
 
     
-
+old_frame_time=0.0
+new_frame_time=0.0
 
 
 def change_visibility(sender,_,obj):
@@ -14,6 +15,11 @@ def change_visibility(sender,_,obj):
   dpg.configure_item(obj,show=visibility,user_data=bool(visibility))
   dpg.configure_item(f"{obj}_close",show=bool(visibility))
   dpg.configure_item(f"{obj}_open",show=bool(not visibility))
+
+
+def generate_blank_texture(width,height):
+    blank_frame = np.zeros((height, width, 3), dtype=np.uint8)
+    return blank_frame
 
 
 def  init_texture_registry(height,width):
@@ -34,6 +40,28 @@ def  init_texture_registry(height,width):
                 format=dpg.mvFormat_Float_rgba,
                 tag="output_texture"
                 )
+
+
+
+
+def change_rendering_toggle_switch(sender):
+    if sender=="only_moving_visible":
+        config.only_moving_visible=dpg.get_value(sender)
+        config.display_color_image=False
+        config.display_movement_overlay=False
+        dpg.set_value("color_video_overlay_checkbox",False)
+        dpg.set_value("movement_overlay_checkbox",False)
+        return
+    
+    if sender=="color_video_overlay_checkbox":
+        config.display_color_image=dpg.get_value(sender)
+        dpg.set_value("only_moving_visible",False)
+        config.only_moving_visible=False
+    if sender=="movement_overlay_checkbox":
+        config.display_movement_overlay=dpg.get_value(sender)
+        dpg.set_value("only_moving_visible",False)
+        config.only_moving_visible=False
+
 
 
 
@@ -69,10 +97,12 @@ def init_GUI(width,height):
                 dpg.add_slider_int(label="sensitivity",callback=lambda sender:vars(config).update({"sensitivity":dpg.get_value(sender)}),max_value=100,default_value=config.sensitivity)
                 dpg.add_slider_int(label="minimum size",callback=lambda sender:vars(config).update({"minimum_size":dpg.get_value(sender)}),max_value=600,default_value=config.minimum_size)
                 dpg.add_slider_int(label="minimum gate size",callback=lambda sender:vars(config).update({"minimum_start_gate_size":dpg.get_value(sender)}),max_value=255,default_value=config.minimum_start_gate_size)
-                dpg.add_slider_int(label="minimum gate size",callback=lambda sender:vars(config).update({"prediction_leniency":dpg.get_value(sender)}),max_value=500,default_value=config.prediction_leniency)
-                dpg.add_slider_int(label="prediction arrow length",callback=lambda sender:vars(config).update({"prediction_arrow_length":dpg.get_value(sender)}),max_value=200,default_value=config.prediction_leniency)
-                                
-
+                dpg.add_slider_int(label="position prediction leniency size",callback=lambda sender:vars(config).update({"prediction_leniency":dpg.get_value(sender)}),max_value=500,default_value=config.prediction_leniency)
+                dpg.add_slider_int(label="prediction arrow length",callback=lambda sender:vars(config).update({"prediction_arrow_length_slider":dpg.get_value(sender)}),max_value=200,default_value=config.prediction_arrow_length_slider)
+                dpg.add_checkbox(label='use "Delta time" for position prediction Arrow',callback=lambda sender:vars(config).update({"delta_time_for_Arrow":dpg.get_value(sender)}),default_value=config.delta_time_for_Arrow)
+                dpg.add_checkbox(label='display color video output',id="color_video_overlay_checkbox",callback=change_rendering_toggle_switch,default_value=config.display_color_image)
+                dpg.add_checkbox(label='display "movement overlay"',id="movement_overlay_checkbox",callback=change_rendering_toggle_switch,default_value=config.display_movement_overlay)
+                dpg.add_checkbox(label='only movement visible',id="only_moving_visible",callback=change_rendering_toggle_switch,default_value=config.only_moving_visible)
             with dpg.child_window(width=-1, border=False,tag="image_window"):
                 with dpg.group(horizontal=True):
                     with dpg.child_window(width=30, border=True,tag="side_window_open",show=False): #the tag is inverted because it is the action in which it does not what it is
@@ -107,3 +137,38 @@ def timeFunc(func: callable):
 
 def get_difference_in_pos(coordinate_1:tuple[int,int],coordinate_2:tuple[int,int])->float:
     return ((coordinate_1[0] - coordinate_2[0])**2+(coordinate_1[1] - coordinate_2[1])**2)**0.5
+
+
+
+def get_delta_time(old_time:float|None=None,new_time:float|None=None):
+    if (not old_time) or (not new_time):
+        return new_frame_time-old_frame_time
+    return new_time-old_time
+
+def on_image_click(_, app_data):
+    # app_data[1] holds the tag/ID of the clicked item (the image)
+    image_id = app_data[1]
+    
+    # Get global mouse coordinates and the image's top-left corner
+    mouse_x, mouse_y = dpg.get_mouse_pos(local=False)
+    img_x, img_y = dpg.get_item_rect_min(image_id)
+    
+    # Calculate coordinates relative to the image
+    rel_x = mouse_x - img_x
+    rel_y = mouse_y - img_y
+
+
+
+def overlay_selection(output_frame,color_frame,mask):
+    
+    if config.only_moving_visible:
+        output_frame[mask==255] = color_frame[mask==255]
+        return output_frame
+    
+    if config.display_color_image:
+        output_frame=color_frame
+    if config.display_movement_overlay:
+        output_frame[mask==255] = [255, 255, 255]
+    return output_frame
+
+        

@@ -1,5 +1,9 @@
-sensitivity=3
-minimum_size=100
-minimum_start_gate_size=30
+sensitivity=4
+minimum_size=300
+minimum_start_gate_size=50
 prediction_leniency=100
-prediction_arrow_length=50
+prediction_arrow_length_slider=50
+delta_time_for_Arrow=False
+display_color_image=False
+display_movement_overlay=True
+only_moving_visible=False
