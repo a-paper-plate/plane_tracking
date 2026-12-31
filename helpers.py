@@ -1,4 +1,3 @@
-import time
 import cv2 
 import numpy as np
 import dearpygui.dearpygui as dpg
@@ -54,24 +53,33 @@ def  init_texture_registry(height,width):
 
 
 def change_rendering_toggle_switch(sender):
-    if sender=="only_moving_visible":
+    if sender=="only_moving_visible_checkbox":
         config.only_moving_visible=dpg.get_value(sender)
         config.display_color_image=False
         config.display_movement_overlay=False
         dpg.set_value("color_video_overlay_checkbox",False)
         dpg.set_value("movement_overlay_checkbox",False)
         return
-    if sender=="color_video_overlay_checkbox":
+    elif sender=="color_video_overlay_checkbox":
         config.display_color_image=dpg.get_value(sender)
-        dpg.set_value("only_moving_visible",False)
+        dpg.set_value("only_moving_visible_checkbox",False)
         config.only_moving_visible=False
-    if sender=="movement_overlay_checkbox":
+    elif sender=="movement_overlay_checkbox":
         config.display_movement_overlay=dpg.get_value(sender)
-        dpg.set_value("only_moving_visible",False)
+        dpg.set_value("only_moving_visible_checkbox",False)
         config.only_moving_visible=False
+    elif sender=="frame_delta_for_arrow_checkbox":
+        config.use_frame_delta_for_Arrow=dpg.get_value(sender)
+        dpg.configure_item(item="prediction_arrow_length_slider",show=(not dpg.get_value(sender)))
 
-    if sender=="render_contacts_overlay":
+    elif sender=="render_contacts_overlay_checkbox":
         config.render_contacts_overlay=dpg.get_value(sender)
+        dpg.configure_item(item="render_selected_contact_history_checkbox",show=(dpg.get_value(sender)))
+    elif sender=="render_selected_contact_history_checkbox":
+        config.show_history=dpg.get_value(sender)
+
+
+
     
 
 
@@ -107,16 +115,25 @@ def init_GUI(width,height):
                         dpg.add_spacer()
                 dpg.add_separator(tag="separator")
                 dpg.add_image(texture_tag="selected_target_texture",tag="selected_target_obj")
-                dpg.add_slider_int(label="sensitivity",callback=lambda sender:vars(config).update({"sensitivity":dpg.get_value(sender)}),min_value=1,max_value=100,default_value=config.sensitivity)
+                
+                with dpg.group(horizontal=True):
+                    with dpg.file_dialog(directory_selector=False, show=False, callback=on_file_select, tag="picker"):
+                        dpg.add_file_extension(".mp4")
+                    dpg.add_button(label="select video", callback=lambda: dpg.show_item("picker"))
+                    dpg.add_checkbox(label="use camera",tag="use_camera_checkbox",callback=lambda sender:vars(config).update({"use_camera":dpg.get_value(sender)}))
+                dpg.add_slider_int(label="sensitivity",callback=lambda sender:vars(config).update({"sensitivity":dpg.get_value(sender)}),min_value=0,max_value=100,default_value=config.sensitivity)
                 dpg.add_slider_int(label="minimum size",callback=lambda sender:vars(config).update({"minimum_size":dpg.get_value(sender)}),min_value=1,max_value=600,default_value=config.minimum_size)
                 dpg.add_slider_int(label="minimum gate size",callback=lambda sender:vars(config).update({"minimum_start_gate_size":dpg.get_value(sender)}),min_value=1,max_value=255,default_value=config.minimum_start_gate_size)
                 dpg.add_slider_int(label="position prediction leniency size",callback=lambda sender:vars(config).update({"prediction_leniency":dpg.get_value(sender)}),min_value=1,max_value=500,default_value=config.prediction_leniency)
-                dpg.add_slider_int(label="prediction arrow length",callback=lambda sender:vars(config).update({"prediction_arrow_length_slider":dpg.get_value(sender)}),min_value=1,max_value=200,default_value=config.prediction_arrow_length_slider)
-                dpg.add_checkbox(label='use "Delta time" for position prediction Arrow',callback=lambda sender:vars(config).update({"delta_time_for_Arrow":dpg.get_value(sender)}),default_value=config.delta_time_for_Arrow)
+                dpg.add_slider_int(label="prediction arrow length",id="prediction_arrow_length_slider",callback=lambda sender:vars(config).update({"prediction_arrow_length_slider":dpg.get_value(sender)}),min_value=1,max_value=200,default_value=config.prediction_arrow_length_slider)
+                dpg.add_checkbox(label='use "Frame Delta" for position prediction Arrow',id="frame_delta_for_arrow_checkbox",callback=change_rendering_toggle_switch,default_value=config.use_frame_delta_for_Arrow)
                 dpg.add_checkbox(label='display color video output',id="color_video_overlay_checkbox",callback=change_rendering_toggle_switch,default_value=config.display_color_image)
                 dpg.add_checkbox(label='display "movement overlay"',id="movement_overlay_checkbox",callback=change_rendering_toggle_switch,default_value=config.display_movement_overlay)
-                dpg.add_checkbox(label='only movement visible',id="only_moving_visible",callback=change_rendering_toggle_switch,default_value=config.only_moving_visible)
-                dpg.add_checkbox(label='render contacts overlay',id="render_contacts_overlay",callback=change_rendering_toggle_switch,default_value=config.render_contacts_overlay)
+                dpg.add_checkbox(label='only movement visible',id="only_moving_visible_checkbox",callback=change_rendering_toggle_switch,default_value=config.only_moving_visible)
+                dpg.add_checkbox(label='render contacts overlay',id="render_contacts_overlay_checkbox",callback=change_rendering_toggle_switch,default_value=config.render_contacts_overlay)
+                dpg.add_checkbox(label='render selected contact history',id="render_selected_contact_history_checkbox",callback=change_rendering_toggle_switch,default_value=config.show_history)
+                
+
             with dpg.child_window(width=-1, border=False,tag="image_window"):
                 with dpg.group(horizontal=True):
                     with dpg.child_window(width=30, border=True,tag="side_window_open",show=False): #the tag is inverted because it is the action in which it does not what it is
@@ -143,27 +160,13 @@ def convert_for_dpg(image):
   image_dpg.flatten()
   return image_dpg
 
-
-def timeFunc(func: callable):
-        """times the function that this is tagged to\n example: \n@timeFunc\ndef foo():"""
-        def wrap(*args, **kwagrs):
-            startT: int = time.time()
-            result = func(*args, **kwagrs)
-            endT: int = time.time()
-            
-            print(f"{func.__name__} completed in {endT - startT}s or {round(1000/round((endT - startT)*1000))}fps")
-            return result
-        return wrap
-
 def get_difference_in_pos(coordinate_1:tuple[int,int],coordinate_2:tuple[int,int])->float:
     return ((coordinate_1[0] - coordinate_2[0])**2+(coordinate_1[1] - coordinate_2[1])**2)**0.5
 
 
 
-def get_delta_time(old_time:float|None=None,new_time:float|None=None):
-    if (not old_time) or (not new_time):
-        return new_frame_time-old_frame_time
-    return new_time-old_time
+def get_frame_delta(old_frame_number:int,new_frame_number:int):
+    return new_frame_number-old_frame_number
 
 
 def overlay_selection(output_frame,color_frame,mask):
@@ -205,7 +208,7 @@ def on_side_bar_resize(_, app_data):
         dpg.delete_item("selected_target_texture")
         dpg.remove_alias("selected_target_texture")
         
-    initial_frame = np.zeros((160, 160, 4), dtype=np.float32)
+    initial_frame = np.zeros((size, size, 4), dtype=np.float32)
     initial_frame[:, :, 3] = 0.0
     dpg.add_raw_texture(
         width=size,
@@ -217,6 +220,12 @@ def on_side_bar_resize(_, app_data):
     )
     dpg.configure_item("selected_target_obj", texture_tag="selected_target_texture", width=size, height=size)
 
+
+def on_file_select(_,app_data):
+    config.use_camera=False
+    config.vid=app_data["file_path_name"]
+    config.update_video_capture=True
+    dpg.set_value("use_camera_checkbox",False)
 
 
 def on_image_click(_, app_data):
@@ -246,3 +255,8 @@ def combine_render_options(width,height,color_frame,mask):
     if config.render_contacts_overlay:
         contact.render_contacts(output_frame)
     return output_frame
+
+
+
+
+
