@@ -16,7 +16,7 @@ class contact():
     targets=[]
     selected_contact:contact|None=None
     detected_targets:int=0
-    def __init__(self,frame_number:float,x:int,y:int,b_box_size:int,max_track_history:int=5,track_history:list[contact]=[],history_required_to_display:int=3):
+    def __init__(self,frame_number:float,x:int,y:int,b_box_size:int,max_track_history:int=5,track_history:list[contact]=[],history_required_to_display:int=1):
         contact.detected_targets+=1
         self.id = contact.detected_targets
         self.x:int = x
@@ -35,7 +35,7 @@ class contact():
 
 
         #used for determining the candidates in the next frame in which this object could be
-        self.maximum_timeout:int = 120      # maximum frames before contact gets deleted used in tandem with self.updated
+        self.maximum_timeout:int = 10      # maximum frames before contact gets deleted used in tandem with self.updated
         self.updated:bool = False           # used during Target position updating in def "update_targets"
         self.candidates:list[list[contact,int]]=[]
         self.frame_number:float = frame_number  # when this contact was seen
@@ -72,7 +72,7 @@ class contact():
         """updates predicted_position_x/y of caller based off historic x/y and the inputted time difference\n
         (position extrapolation)
         """
-        frame_delta=helpers.get_frame_delta(current_time,self.frame_number)
+        frame_delta=helpers.get_frame_delta(self.frame_number,current_time)
         self.predicted_position_x=self.x+((self.velocity * frame_delta) * math.cos(self.angle_of_momentum_radians))
         self.predicted_position_y=self.y+((self.velocity * frame_delta) * math.sin(self.angle_of_momentum_radians))
 
@@ -83,15 +83,18 @@ class contact():
     def render_contacts(CV2_texture):
         for target in contact.targets:
             if target.display:
-                cv2.circle(CV2_texture, (target.x, target.y), 4, (0, 0, 255), -1)
-                if not target.selected:
-                    cv2.rectangle(CV2_texture,target.b_box[0],target.b_box[1],(0, 255, 0),2)
-                    continue
                 
-                cv2.rectangle(CV2_texture,target.b_box[0],target.b_box[1],(197, 51, 233),2)
+                if not target.selected:
+                    cv2.line(CV2_texture,target.b_box[0],target.b_box[1],config.not_selected_contact_color,1)
+                    cv2.line(CV2_texture,(target.b_box[0][0]+target.b_box_size,target.b_box[0][1]),(target.b_box[1][0]-target.b_box_size,target.b_box[1][1]),config.not_selected_contact_color,1)
+                    cv2.rectangle(CV2_texture,target.b_box[0],target.b_box[1],config.not_selected_contact_color,2)
+                    continue
+                cv2.line(CV2_texture,target.b_box[0],target.b_box[1],config.selected_contact_color,1)
+                cv2.line(CV2_texture,(target.b_box[0][0]+target.b_box_size,target.b_box[0][1]),(target.b_box[1][0]-target.b_box_size,target.b_box[1][1]),config.selected_contact_color,1)
+                cv2.rectangle(CV2_texture,target.b_box[0],target.b_box[1],config.selected_contact_color,2)
                 if len(target.track_history)>=1:
                     if config.use_frame_delta_for_Arrow:
-                        prediction_arrow_length=helpers.get_frame_delta(target.frame_number,target.track_history[0].frame_number)
+                        prediction_arrow_length=helpers.get_frame_delta(target.track_history[0].frame_number,target.frame_number)
                     else:
                         prediction_arrow_length=config.prediction_arrow_length_slider
                     prediction_arrow_end_x=int(target.x+(prediction_arrow_length * math.cos(target.angle_of_momentum_radians)))
@@ -111,8 +114,8 @@ class contact():
         # no new Target, maximum_timeout reduced and there added to contact.targets to be used next frame unless they timeout
         if target_to_update_with==None:
             target.maximum_timeout-=1
-            
             if target.maximum_timeout > 0:
+                target.candidates=[]
                 contact.targets.append(target)
             return
             
@@ -195,7 +198,6 @@ class contact():
         if len(contact.targets)==0:
             contact.targets=targets_this_frame
             return
-        
         old_targets=contact.targets
         contact.targets=[]
 
@@ -223,7 +225,7 @@ class contact():
         contact._determine_best_candidate(old_targets)
         for target in targets_this_frame:
             target.candidates=[]
-        contact.targets=targets_this_frame
+        contact.targets.extend(targets_this_frame)
 
 
     

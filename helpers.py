@@ -121,7 +121,7 @@ def init_GUI(width,height):
                         dpg.add_file_extension(".mp4")
                     dpg.add_button(label="select video", callback=lambda: dpg.show_item("picker"))
                     dpg.add_checkbox(label="use camera",tag="use_camera_checkbox",callback=lambda sender:vars(config).update({"use_camera":dpg.get_value(sender)}))
-                dpg.add_slider_int(label="sensitivity",callback=lambda sender:vars(config).update({"sensitivity":dpg.get_value(sender)}),min_value=0,max_value=100,default_value=config.sensitivity)
+                dpg.add_slider_int(label="sensitivity",callback=lambda sender:vars(config).update({"sensitivity":dpg.get_value(sender)}),min_value=1,max_value=100,default_value=config.sensitivity)
                 dpg.add_slider_int(label="minimum size",callback=lambda sender:vars(config).update({"minimum_size":dpg.get_value(sender)}),min_value=1,max_value=600,default_value=config.minimum_size)
                 dpg.add_slider_int(label="minimum gate size",callback=lambda sender:vars(config).update({"minimum_start_gate_size":dpg.get_value(sender)}),min_value=1,max_value=255,default_value=config.minimum_start_gate_size)
                 dpg.add_slider_int(label="position prediction leniency size",callback=lambda sender:vars(config).update({"prediction_leniency":dpg.get_value(sender)}),min_value=1,max_value=500,default_value=config.prediction_leniency)
